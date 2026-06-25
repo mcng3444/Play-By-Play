@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Play By Play</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: #07091a; min-height: 100vh; color: white; overflow-x: hidden; }
+    h1,h2,h3,h4 { font-family: 'Space Grotesk', sans-serif; }
+
+    /* ── Orb animation ── */
+    @keyframes orb { 0%,100%{transform:scale(1) translateY(0)} 50%{transform:scale(1.08) translateY(-18px)} }
+    .orb { position:absolute; border-radius:50%; filter:blur(90px); opacity:.14; animation:orb 10s ease-in-out infinite; }
+
+    /* ── Cards ── */
+    .match-card {
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 20px;
+      overflow: hidden;
+      cursor: pointer;
+      opacity: 0;
+      transform: translateY(22px);
+      transition: background .2s, border-color .2s, transform .3s cubic-bezier(.34,1.56,.64,1), box-shadow .3s;
+    }
+    .match-card.show { opacity:1; transform:translateY(0); }
+    .match-card:hover { background:rgba(255,255,255,.08); border-color:rgba(255,255,255,.18); transform:translateY(-6px); }
+    .match-card:hover .arrow-btn { transform:translateX(4px); }
+    .arrow-btn { transition: transform .2s ease; display:inline-flex; }
+
+    /* ── Filter pills ── */
+    .pill {
+      display:inline-flex; align-items:center; gap:6px;
+      padding:7px 16px; border-radius:99px;
+      font-size:13px; font-weight:600; cursor:pointer;
+      border:1.5px solid rgba(255,255,255,.1);
+      background:rgba(255,255,255,.04);
+      color:rgba(255,255,255,.55);
+      transition:all .18s ease; white-space:nowrap; user-select:none;
+      font-family:'Space Grotesk',sans-serif;
+    }
+    .pill:hover { border-color:rgba(255,255,255,.25); color:white; background:rgba(255,255,255,.09); }
+    .pill.on { color:white; border-color:transparent; }
+    #filter-bar::-webkit-scrollbar { display:none; }
+    #filter-bar { scrollbar-width:none; }
+
+    /* ── Modal ── */
+    #overlay {
+      position:fixed; inset:0; z-index:60;
+      display:none; align-items:center; justify-content:center;
+      padding:1rem;
+      background:rgba(0,0,0,.72);
+      backdrop-filter:blur(10px);
+    }
+    #modal-box {
+      width:100%; max-width:520px; max-height:92vh;
+      overflow-y:auto; border-radius:24px;
+      background:#111827;
+      border:1px solid rgba(255,255,255,.1);
+      box-shadow:0 40px 100px rgba(0,0,0,.7);
+    }
+    #modal-box::-webkit-scrollbar { display:none; }
+    @keyframes min { from{opacity:0;transform:scale(.9) translateY(24px)} to{opacity:1;transform:scale(1) translateY(0)} }
+    .min { animation:min .28s cubic-bezier(.34,1.56,.64,1); }
+
+    /* ── Detail rows ── */
+    .drow { display:flex; align-items:flex-start; gap:14px; padding:13px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+    .drow:last-of-type { border-bottom:none; }
+    .dicon { width:40px; height:40px; border-radius:12px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+
+    /* ── Stats ── */
+    .stat-n {
+      font-size:2.625rem; font-weight:700; line-height:1.15;
+      background:linear-gradient(135deg,#fff 30%,rgba(255,255,255,.5));
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+    }
+
+    /* ── Toast ── */
+    #toast {
+      position:fixed; bottom:1.875rem; left:50%;
+      transform:translateX(-50%) translateY(14px);
+      padding:9px 20px; border-radius:99px;
+      font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:13.5px; color:white;
+      opacity:0; transition:opacity .22s, transform .22s; z-index:200; pointer-events:none;
+      white-space:nowrap; box-shadow:0 8px 28px rgba(0,0,0,.45);
+    }
+
+    /* ── Countdown pulse ── */
+    @keyframes cpulse { 0%,100%{box-shadow:0 0 0 0 var(--cg)} 70%{box-shadow:0 0 0 8px transparent} }
+    .cpulse { animation:cpulse 2.2s ease infinite; }
+
+    /* ── Scrollbar ── */
+    * { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.1) transparent; }
+  </style>
+</head>
+<body>
+
+<div id="toast"></div>
+
+<!-- Background orbs -->
+<div style="position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0;">
+  <div class="orb" style="width:560px;height:560px;top:-140px;right:-120px;background:#6366f1;animation-duration:12s;"></div>
+  <div class="orb" style="width:420px;height:420px;bottom:-100px;left:-100px;background:#8b5cf6;animation-duration:14s;animation-delay:3s;"></div>
+  <div class="orb" style="width:280px;height:280px;top:45%;left:35%;background:#06b6d4;animation-duration:9s;animation-delay:5s;opacity:.09;"></div>
+</div>
+
+<!-- Modal -->
+<div id="overlay" onclick="if(event.target===this)closeModal()">
+  <div id="modal-box"></div>
+</div>
+
+<div style="position:relative;z-index:10;">
+
+  <!-- ══ HEADER ══════════════════════════════════════ -->
+  <header style="max-width:1200px;margin:0 auto;padding:3.5rem 1.5rem 1.5rem;text-align:center;">
+    <!-- Logo -->
+    <div style="display:inline-flex;width:68px;height:68px;align-items:center;justify-content:center;background:linear-gradient(135deg,#6366f1,#8b5cf6);border-radius:20px;margin-bottom:1.5rem;box-shadow:0 0 48px rgba(99,102,241,.45);">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+        <path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+      </svg>
+    </div>
+
+    <h1 style="font-size:clamp(3rem,9vw,5.5rem);font-weight:700;letter-spacing:-.04em;line-height:1;margin-bottom:.875rem;background:linear-gradient(135deg,#fff 20%,rgba(255,255,255,.55));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;">
+      PLAY BY PLAY
+    </h1>
+    <p style="color:rgba(255,255,255,.4);font-size:1.0625rem;letter-spacing:.01em;margin-bottom:2.5rem;">
+      Your gateway to the world's greatest sporting events
+    </p>
+
+    <!-- Stats bar -->
+    <div style="display:inline-grid;grid-template-columns:repeat(3,1fr);gap:1px;background:rgba(255,255,255,.08);border-radius:18px;overflow:hidden;max-width:640px;width:100%;">
+      <div style="background:#0d1030;padding:1.375rem 1rem;">
+        <p class="stat-n">24</p>
+        <p style="color:rgba(255,255,255,.35);font-size:.75rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;margin-top:3px;">Matches</p>
+      </div>
+      <div style="background:#0d1030;padding:1.375rem 1rem;">
+        <p class="stat-n">15</p>
+        <p style="color:rgba(255,255,255,.35);font-size:.75rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;margin-top:3px;">Sports</p>
+      </div>
+      <div style="background:#0d1030;padding:1.375rem 1rem;">
+        <p class="stat-n">12</p>
+        <p style="color:rgba(255,255,255,.35);font-size:.75rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;margin-top:3px;">Countries</p>
+      </div>
+    </div>
+  </header>
+
+  <!-- ══ FILTER BAR ══════════════════════════════════ -->
+  <div style="max-width:1200px;margin:0 auto;padding:1.75rem 1.5rem .5rem;">
+    <div id="filter-bar" style="display:flex;gap:.5rem;overflow-x:auto;padding-bottom:2px;"></div>
+  </div>
+
+  <!-- ══ GRID ════════════════════════════════════════ -->
+  <main style="max-width:1200px;margin:0 auto;padding:1.25rem 1.5rem 5rem;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.375rem;">
+      <h2 id="sec-label" style="font-size:1.3125rem;font-weight:600;color:rgba(255,255,255,.85);">All Matches</h2>
+      <span id="sec-count" style="font-size:.8125rem;font-weight:600;color:rgba(255,255,255,.35);background:rgba(255,255,255,.06);padding:4px 12px;border-radius:99px;">24 events</span>
+    </div>
+    <div id="grid" style="display:grid;gap:1.125rem;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));"></div>
+    <div id="empty" style="display:none;padding:5rem 1rem;text-align:center;color:rgba(255,255,255,.35);">
+      <p style="font-size:2.5rem;margin-bottom:.75rem;">🏟️</p>
+      <p style="font-size:1.125rem;font-weight:600;">No matches in this category</p>
+    </div>
+  </main>
+
+  <!-- ══ FOOTER ══════════════════════════════════════ -->
+  <footer style="padding:1.75rem 1.5rem;border-top:1px solid rgba(255,255,255,.05);text-align:center;">
+    <p style="color:rgba(255,255,255,.2);font-size:.8125rem;">Play By Play · Bringing fans closer to the action</p>
+  </footer>
+</div>
+
+<script>
+/* ── Match data ─────────────────────────────────────── */
+const matches = [
+  {id:1,  sport:'Football',   league:'Premier League',            homeTeam:'Manchester United',  awayTeam:'Liverpool FC',         date:'2026-06-28',time:'15:00',venue:'Old Trafford',              city:'Manchester, UK'},
+  {id:2,  sport:'Basketball', league:'NBA Finals',                homeTeam:'Los Angeles Lakers', awayTeam:'Boston Celtics',       date:'2026-06-29',time:'20:30',venue:'Crypto.com Arena',          city:'Los Angeles, USA'},
+  {id:3,  sport:'Soccer',     league:'La Liga',                   homeTeam:'Real Madrid',        awayTeam:'FC Barcelona',         date:'2026-06-30',time:'21:00',venue:'Santiago Bernabeu',         city:'Madrid, Spain'},
+  {id:4,  sport:'Tennis',     league:'Wimbledon',                 homeTeam:'J. Sinner',          awayTeam:'C. Alcaraz',           date:'2026-07-05',time:'14:00',venue:'Centre Court',              city:'London, UK'},
+  {id:5,  sport:'Hockey',     league:'NHL Playoffs',              homeTeam:'Toronto Maple Leafs',awayTeam:'Florida Panthers',     date:'2026-07-02',time:'19:00',venue:'Scotiabank Arena',          city:'Toronto, Canada'},
+  {id:6,  sport:'Rugby',      league:'Six Nations',               homeTeam:'England',            awayTeam:'France',               date:'2026-07-08',time:'16:00',venue:'Twickenham Stadium',        city:'London, UK'},
+  {id:7,  sport:'Football',   league:'Champions League',          homeTeam:'Bayern Munich',      awayTeam:'Paris Saint-Germain',  date:'2026-07-01',time:'21:00',venue:'Allianz Arena',             city:'Munich, Germany'},
+  {id:8,  sport:'Basketball', league:'EuroLeague',                homeTeam:'Real Madrid Basket', awayTeam:'FC Barcelona Basket',  date:'2026-07-03',time:'20:00',venue:'WiZink Center',             city:'Madrid, Spain'},
+  {id:9,  sport:'Soccer',     league:'Serie A',                   homeTeam:'AC Milan',           awayTeam:'Inter Milan',          date:'2026-07-06',time:'20:45',venue:'San Siro',                  city:'Milan, Italy'},
+  {id:10, sport:'Cricket',    league:'IPL Finals',                homeTeam:'Mumbai Indians',     awayTeam:'Chennai Super Kings',  date:'2026-07-04',time:'19:30',venue:'Narendra Modi Stadium',     city:'Ahmedabad, India'},
+  {id:11, sport:'Golf',       league:'The Open Championship',     homeTeam:'Rory McIlroy',       awayTeam:'Scottie Scheffler',    date:'2026-07-17',time:'08:00',venue:'Royal Troon Golf Club',     city:'Troon, Scotland'},
+  {id:12, sport:'Football',   league:'Bundesliga',                homeTeam:'Borussia Dortmund',  awayTeam:'Bayern Munich',        date:'2026-07-10',time:'18:30',venue:'Signal Iduna Park',         city:'Dortmund, Germany'},
+  {id:13, sport:'Baseball',   league:'MLB',                       homeTeam:'New York Yankees',   awayTeam:'Boston Red Sox',       date:'2026-07-07',time:'19:05',venue:'Yankee Stadium',            city:'New York, USA'},
+  {id:14, sport:'Formula 1',  league:'British Grand Prix',        homeTeam:'L. Hamilton',        awayTeam:'M. Verstappen',        date:'2026-07-12',time:'14:00',venue:'Silverstone Circuit',       city:'Silverstone, UK'},
+  {id:15, sport:'Soccer',     league:'Ligue 1',                   homeTeam:'Paris Saint-Germain',awayTeam:'Olympique Marseille',  date:'2026-07-09',time:'21:00',venue:'Parc des Princes',          city:'Paris, France'},
+  {id:16, sport:'Boxing',     league:'Heavyweight Title',         homeTeam:'T. Fury',            awayTeam:'A. Joshua',            date:'2026-07-20',time:'22:00',venue:'Wembley Stadium',           city:'London, UK'},
+  {id:17, sport:'Football',   league:'Premier League',            homeTeam:'Arsenal FC',         awayTeam:'Chelsea FC',           date:'2026-07-11',time:'17:30',venue:'Emirates Stadium',          city:'London, UK'},
+  {id:18, sport:'Basketball', league:'NBA Summer League',         homeTeam:'San Antonio Spurs',  awayTeam:'Charlotte Hornets',    date:'2026-07-14',time:'16:00',venue:'Thomas & Mack Center',      city:'Las Vegas, USA'},
+  {id:19, sport:'Soccer',     league:'MLS',                       homeTeam:'LA Galaxy',          awayTeam:'LAFC',                 date:'2026-07-15',time:'19:30',venue:'Dignity Health Sports Park', city:'Los Angeles, USA'},
+  {id:20, sport:'Swimming',   league:'World Aquatics',            homeTeam:'USA',                awayTeam:'Australia',            date:'2026-07-18',time:'10:00',venue:'Aquatics Centre',           city:'Singapore'},
+  {id:21, sport:'Athletics',  league:'Diamond League',            homeTeam:'Mondo Duplantis',    awayTeam:'K. Warholm',           date:'2026-07-22',time:'18:00',venue:'Herculis Stadium',          city:'Monaco'},
+  {id:22, sport:'Cycling',    league:'Tour de France',            homeTeam:'Tadej Pogacar',      awayTeam:'Jonas Vingegaard',     date:'2026-07-19',time:'12:00',venue:'Champs-Élysées',            city:'Paris, France'},
+  {id:23, sport:'Volleyball', league:'Volleyball Nations League', homeTeam:'Brazil',             awayTeam:'Poland',               date:'2026-07-13',time:'15:00',venue:'Arena da Baixada',          city:'Curitiba, Brazil'},
+  {id:24, sport:'Handball',   league:'EHF Champions League',      homeTeam:'Barcelona Handball', awayTeam:'Kiel Handball',        date:'2026-07-16',time:'19:00',venue:'Palau Blaugrana',           city:'Barcelona, Spain'},
+];
+
+/* ── Sport colour palette ───────────────────────────── */
+const palette = {
+  'Football':   {a:'#059669',b:'#10b981',g:'rgba(16,185,129,.28)',t:'#10b981',bg:'rgba(16,185,129,.1)'},
+  'Basketball': {a:'#d97706',b:'#f59e0b',g:'rgba(245,158,11,.28)',t:'#f59e0b',bg:'rgba(245,158,11,.1)'},
+  'Soccer':     {a:'#2563eb',b:'#60a5fa',g:'rgba(96,165,250,.28)', t:'#60a5fa',bg:'rgba(96,165,250,.1)'},
+  'Tennis':     {a:'#a16207',b:'#facc15',g:'rgba(250,204,21,.28)', t:'#facc15',bg:'rgba(250,204,21,.1)'},
+  'Hockey':     {a:'#0891b2',b:'#22d3ee',g:'rgba(34,211,238,.28)', t:'#22d3ee',bg:'rgba(34,211,238,.1)'},
+  'Rugby':      {a:'#6d28d9',b:'#a78bfa',g:'rgba(167,139,250,.28)',t:'#a78bfa',bg:'rgba(167,139,250,.1)'},
+  'Formula 1':  {a:'#dc2626',b:'#f87171',g:'rgba(248,113,113,.28)',t:'#f87171',bg:'rgba(248,113,113,.1)'},
+  'Cricket':    {a:'#4d7c0f',b:'#a3e635',g:'rgba(163,230,53,.28)', t:'#a3e635',bg:'rgba(163,230,53,.1)'},
+  'Golf':       {a:'#15803d',b:'#4ade80',g:'rgba(74,222,128,.28)', t:'#4ade80',bg:'rgba(74,222,128,.1)'},
+  'Baseball':   {a:'#92400e',b:'#fbbf24',g:'rgba(251,191,36,.28)', t:'#fbbf24',bg:'rgba(251,191,36,.1)'},
+  'Boxing':     {a:'#9f1239',b:'#fb7185',g:'rgba(251,113,133,.28)',t:'#fb7185',bg:'rgba(251,113,133,.1)'},
+  'Athletics':  {a:'#c2410c',b:'#fb923c',g:'rgba(251,146,60,.28)', t:'#fb923c',bg:'rgba(251,146,60,.1)'},
+  'Swimming':   {a:'#0369a1',b:'#38bdf8',g:'rgba(56,189,248,.28)', t:'#38bdf8',bg:'rgba(56,189,248,.1)'},
+  'Cycling':    {a:'#6d28d9',b:'#c084fc',g:'rgba(192,132,252,.28)',t:'#c084fc',bg:'rgba(192,132,252,.1)'},
+  'Volleyball': {a:'#0f766e',b:'#2dd4bf',g:'rgba(45,212,191,.28)', t:'#2dd4bf',bg:'rgba(45,212,191,.1)'},
+  'Handball':   {a:'#7e22ce',b:'#e879f9',g:'rgba(232,121,249,.28)',t:'#e879f9',bg:'rgba(232,121,249,.1)'},
+};
+const clr = s => palette[s] || {a:'#6366f1',b:'#a5b4fc',g:'rgba(99,102,241,.28)',t:'#a5b4fc',bg:'rgba(99,102,241,.1)'};
+
+/* ── Utilities ──────────────────────────────────────── */
+const init = n => n.split(' ').map(w=>w[0]).join('').slice(0,2);
+const fmtS = d => new Date(d).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+const fmtL = d => new Date(d).toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+function until(date,time) {
+  const d = new Date(date+'T'+time)-new Date();
+  if(d<=0)return'Starting soon';
+  const dy=Math.floor(d/86400000), hr=Math.floor((d%86400000)/3600000);
+  return dy>0?`${dy}d ${hr}h`:(hr>0?`${hr}h`:'Soon');
+}
+
+/* ── SVG icons ──────────────────────────────────────── */
+const SVG = {
+  circle:  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></svg>`,
+  flag:    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>`,
+  zap:     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  trophy:  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
+  cal:     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>`,
+  clk:     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+  pin:     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  x:       `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+  chev:    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  heart:   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`,
+  share:   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>`,
+  ticket:  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>`,
+};
+const ic = (k,sz=18) => `<span style="display:inline-flex;width:${sz}px;height:${sz}px;flex-shrink:0;">${SVG[k]}</span>`;
+const sIcon = s => { const l=s.toLowerCase(); return (l==='formula 1'||l==='cycling')?SVG.flag:(l==='athletics'||l==='swimming')?SVG.zap:['football','soccer','basketball','tennis','golf','cricket','baseball','hockey'].includes(l)?SVG.circle:SVG.trophy; };
+const heartFilled = `<span style="display:inline-flex;width:14px;height:14px;flex-shrink:0;"><svg viewBox="0 0 24 24" fill="#f87171" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>`;
+
+/* ── Saved (localStorage) ───────────────────────────── */
+const getSaved = () => { try{return new Set(JSON.parse(localStorage.getItem('pbp')||'[]'))}catch{return new Set()} };
+const setSaved = s => localStorage.setItem('pbp',JSON.stringify([...s]));
+const isSaved  = id => getSaved().has(id);
+
+/* ── Toast ──────────────────────────────────────────── */
+let _tt;
+function toast(msg,bg='#6366f1'){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.style.background=bg;
+  t.style.opacity='1'; t.style.transform='translateX(-50%) translateY(0)';
+  clearTimeout(_tt);
+  _tt=setTimeout(()=>{t.style.opacity='0';t.style.transform='translateX(-50%) translateY(14px)';},2700);
+}
+
+/* ── Card HTML ──────────────────────────────────────── */
+function cardHTML(m) {
+  const c = clr(m.sport);
+  return `
+<div class="match-card" id="card-${m.id}" onclick="openModal(${m.id})">
+  <div style="padding:1.125rem 1.25rem 0;">
+    <!-- Sport badge + timer -->
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+      <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:99px;background:${c.bg};color:${c.t};font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;font-family:'Space Grotesk',sans-serif;">
+        <span style="display:inline-flex;width:11px;height:11px;">${sIcon(m.sport)}</span>${m.sport}
+      </div>
+      <span style="font-size:11.5px;font-weight:600;color:rgba(255,255,255,.3);font-family:'Space Grotesk',sans-serif;">${until(m.date,m.time)}</span>
+    </div>
+    <!-- Teams -->
+    <div style="display:flex;align-items:center;gap:.875rem;margin-bottom:1rem;">
+      <div style="flex:1;text-align:center;">
+        <div style="width:54px;height:54px;margin:0 auto .5rem;background:linear-gradient(135deg,${c.a},${c.b});border-radius:15px;display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:.9375rem;font-family:'Space Grotesk',sans-serif;box-shadow:0 0 24px ${c.g};">${init(m.homeTeam)}</div>
+        <p style="font-weight:600;color:rgba(255,255,255,.82);font-size:.775rem;line-height:1.3;">${m.homeTeam}</p>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:5px;flex-shrink:0;">
+        <span style="font-family:'Space Grotesk',sans-serif;font-size:1.0625rem;font-weight:700;color:rgba(255,255,255,.18);">VS</span>
+        <div style="width:28px;height:1px;background:linear-gradient(to right,transparent,rgba(255,255,255,.12),transparent);"></div>
+      </div>
+      <div style="flex:1;text-align:center;">
+        <div style="width:54px;height:54px;margin:0 auto .5rem;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.11);border-radius:15px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.65);font-weight:700;font-size:.9375rem;font-family:'Space Grotesk',sans-serif;">${init(m.awayTeam)}</div>
+        <p style="font-weight:600;color:rgba(255,255,255,.82);font-size:.775rem;line-height:1.3;">${m.awayTeam}</p>
+      </div>
+    </div>
+  </div>
+  <!-- Bottom strip -->
+  <div style="height:1px;background:rgba(255,255,255,.055);"></div>
+  <div style="padding:.8rem 1.25rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem;">
+    <div style="display:flex;flex-direction:column;gap:.3rem;min-width:0;">
+      <div style="display:flex;align-items:center;gap:.4rem;color:rgba(255,255,255,.32);font-size:.775rem;">
+        <span style="display:inline-flex;width:12px;height:12px;">${SVG.cal}</span>
+        ${fmtS(m.date)} · ${m.time}
+      </div>
+      <div style="display:flex;align-items:center;gap:.4rem;color:rgba(255,255,255,.32);font-size:.775rem;overflow:hidden;">
+        <span style="display:inline-flex;width:12px;height:12px;flex-shrink:0;">${SVG.pin}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.venue}</span>
+      </div>
+    </div>
+    <div class="arrow-btn" style="width:36px;height:36px;flex-shrink:0;background:linear-gradient(135deg,${c.a},${c.b});border-radius:11px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px ${c.g};">
+      <span style="display:inline-flex;width:16px;height:16px;color:white;">${SVG.chev}</span>
+    </div>
+  </div>
+</div>`;
+}
+
+/* ── Modal HTML ─────────────────────────────────────── */
+function modalHTML(m) {
+  const c = clr(m.sport), sv = isSaved(m.id);
+  return `
+  <!-- Modal header -->
+  <div style="padding:1.375rem 1.5rem 1.25rem;border-bottom:1px solid rgba(255,255,255,.07);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.375rem;">
+      <div style="display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:99px;background:${c.bg};color:${c.t};font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-family:'Space Grotesk',sans-serif;">
+        <span style="display:inline-flex;width:13px;height:13px;">${sIcon(m.sport)}</span>${m.sport} · ${m.league}
+      </div>
+      <button onclick="event.stopPropagation();closeModal()"
+        style="width:36px;height:36px;background:rgba(255,255,255,.07);border:none;border-radius:10px;cursor:pointer;color:rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;"
+        onmouseover="this.style.background='rgba(255,255,255,.14)'" onmouseout="this.style.background='rgba(255,255,255,.07)'">
+        <span style="display:inline-flex;width:17px;height:17px;">${SVG.x}</span>
+      </button>
+    </div>
+    <!-- Countdown -->
+    <div style="display:flex;justify-content:center;margin-bottom:1.5rem;">
+      <div class="cpulse" style="--cg:${c.g};padding:.45rem 1.25rem;border-radius:99px;background:${c.bg};border:1px solid ${c.t}40;">
+        <span style="color:${c.t};font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:.9375rem;">⏱ Starts in ${until(m.date,m.time)}</span>
+      </div>
+    </div>
+    <!-- Teams -->
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <div style="flex:1;text-align:center;">
+        <div style="width:74px;height:74px;margin:0 auto .75rem;background:linear-gradient(135deg,${c.a},${c.b});border-radius:20px;display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:1.375rem;font-family:'Space Grotesk',sans-serif;box-shadow:0 0 36px ${c.g};">${init(m.homeTeam)}</div>
+        <p style="font-weight:700;color:white;font-family:'Space Grotesk',sans-serif;margin:0 0 3px;font-size:.9375rem;">${m.homeTeam}</p>
+        <p style="font-size:.75rem;color:rgba(255,255,255,.35);">Home</p>
+      </div>
+      <span style="font-family:'Space Grotesk',sans-serif;font-size:1.875rem;font-weight:700;color:rgba(255,255,255,.12);padding:0 1rem;">VS</span>
+      <div style="flex:1;text-align:center;">
+        <div style="width:74px;height:74px;margin:0 auto .75rem;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:20px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.75);font-weight:700;font-size:1.375rem;font-family:'Space Grotesk',sans-serif;">${init(m.awayTeam)}</div>
+        <p style="font-weight:700;color:white;font-family:'Space Grotesk',sans-serif;margin:0 0 3px;font-size:.9375rem;">${m.awayTeam}</p>
+        <p style="font-size:.75rem;color:rgba(255,255,255,.35);">Away</p>
+      </div>
+    </div>
+  </div>
+  <!-- Details -->
+  <div style="padding:1.125rem 1.5rem 1.5rem;">
+    <div class="drow">
+      <div class="dicon" style="background:${c.bg};color:${c.t};">${ic('cal',18)}</div>
+      <div><p style="font-size:.7rem;color:rgba(255,255,255,.3);font-weight:600;letter-spacing:.07em;text-transform:uppercase;margin:0 0 4px;">Date</p><p style="font-weight:600;color:rgba(255,255,255,.9);font-size:.9375rem;">${fmtL(m.date)}</p></div>
+    </div>
+    <div class="drow">
+      <div class="dicon" style="background:${c.bg};color:${c.t};">${ic('clk',18)}</div>
+      <div><p style="font-size:.7rem;color:rgba(255,255,255,.3);font-weight:600;letter-spacing:.07em;text-transform:uppercase;margin:0 0 4px;">Kick-off</p><p style="font-weight:600;color:rgba(255,255,255,.9);font-size:.9375rem;">${m.time} Local Time</p></div>
+    </div>
+    <div class="drow">
+      <div class="dicon" style="background:${c.bg};color:${c.t};">${ic('pin',18)}</div>
+      <div><p style="font-size:.7rem;color:rgba(255,255,255,.3);font-weight:600;letter-spacing:.07em;text-transform:uppercase;margin:0 0 4px;">Venue</p><p style="font-weight:600;color:rgba(255,255,255,.9);font-size:.9375rem;">${m.venue}</p><p style="font-size:.8125rem;color:rgba(255,255,255,.38);margin-top:2px;">${m.city}</p></div>
+    </div>
+    <!-- Action buttons -->
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.625rem;margin-top:1.25rem;">
+      <button onclick="buyTickets(${m.id})"
+        style="display:flex;align-items:center;justify-content:center;gap:.3rem;padding:.7rem .4rem;background:linear-gradient(135deg,${c.a},${c.b});color:white;font-weight:700;border-radius:13px;border:none;cursor:pointer;font-size:.8rem;font-family:'Space Grotesk',sans-serif;box-shadow:0 4px 18px ${c.g};"
+        onmouseover="this.style.opacity='.82'" onmouseout="this.style.opacity='1'">
+        ${ic('ticket',14)} Tickets
+      </button>
+      <button id="save-btn-${m.id}" onclick="toggleSave(${m.id})"
+        style="display:flex;align-items:center;justify-content:center;gap:.3rem;padding:.7rem .4rem;${sv?`background:rgba(248,113,113,.14);border:1.5px solid rgba(248,113,113,.45);color:#f87171;`:`background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.1);color:rgba(255,255,255,.65);`}font-weight:700;border-radius:13px;cursor:pointer;font-size:.8rem;font-family:'Space Grotesk',sans-serif;transition:all .15s;"
+        onmouseover="this.style.opacity='.82'" onmouseout="this.style.opacity='1'">
+        ${sv ? heartFilled+' Saved' : ic('heart',14)+' Save'}
+      </button>
+      <button onclick="shareMatch(${m.id})"
+        style="display:flex;align-items:center;justify-content:center;gap:.3rem;padding:.7rem .4rem;background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.1);color:rgba(255,255,255,.65);font-weight:700;border-radius:13px;cursor:pointer;font-size:.8rem;font-family:'Space Grotesk',sans-serif;"
+        onmouseover="this.style.opacity='.82'" onmouseout="this.style.opacity='1'">
+        ${ic('share',14)} Share
+      </button>
+    </div>
+  </div>`;
+}
+
+/* ── Filter bar ─────────────────────────────────────── */
+const SPORTS = ['All',...[...new Set(matches.map(m=>m.sport))]];
+let activeFilter = 'All';
+
+function renderFilters() {
+  document.getElementById('filter-bar').innerHTML = SPORTS.map(s => {
+    const on = s === activeFilter;
+    const c  = s==='All' ? {a:'#6366f1',b:'#8b5cf6',g:'rgba(99,102,241,.3)'} : clr(s);
+    return `<button class="pill${on?' on':''}"
+      style="${on?`background:linear-gradient(135deg,${c.a},${c.b});box-shadow:0 0 22px ${c.g};`:''}"
+      onclick="setFilter('${s}')">${s}</button>`;
+  }).join('');
+}
+
+function setFilter(s) {
+  activeFilter = s;
+  renderFilters();
+  renderGrid();
+}
+
+/* ── Render grid ────────────────────────────────────── */
+function renderGrid() {
+  const list = activeFilter==='All' ? matches : matches.filter(m=>m.sport===activeFilter);
+  const grid = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+  document.getElementById('sec-label').textContent = activeFilter==='All' ? 'All Matches' : `${activeFilter} Matches`;
+  document.getElementById('sec-count').textContent = `${list.length} event${list.length!==1?'s':''}`;
+  if (!list.length) { grid.innerHTML=''; empty.style.display='block'; return; }
+  empty.style.display='none';
+  grid.innerHTML = list.map(m=>cardHTML(m)).join('');
+  grid.querySelectorAll('.match-card').forEach((el,i)=>setTimeout(()=>el.classList.add('show'),i*55));
+}
+
+/* ── Modal ──────────────────────────────────────────── */
+function openModal(id) {
+  const m = matches.find(x=>x.id===id);
+  const box = document.getElementById('modal-box');
+  box.innerHTML = modalHTML(m);
+  box.classList.remove('min'); void box.offsetWidth; box.classList.add('min');
+  document.getElementById('overlay').style.display='flex';
+  document.body.style.overflow='hidden';
+}
+function closeModal() {
+  document.getElementById('overlay').style.display='none';
+  document.body.style.overflow='';
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape')closeModal(); });
+
+/* ── Actions ────────────────────────────────────────── */
+function buyTickets(id) {
+  const m=matches.find(x=>x.id===id);
+  window.open(`https://www.google.com/search?q=${encodeURIComponent(m.homeTeam+' vs '+m.awayTeam+' tickets '+m.venue)}`,'_blank');
+  toast('Opening ticket search…','#6366f1');
+}
+
+function toggleSave(id) {
+  const s=getSaved(), was=s.has(id);
+  was?s.delete(id):s.add(id); setSaved(s);
+  const btn=document.getElementById(`save-btn-${id}`);
+  if(btn){
+    if(!was){ btn.innerHTML=`${heartFilled} Saved`;btn.style.cssText+=';background:rgba(248,113,113,.14);border:1.5px solid rgba(248,113,113,.45);color:#f87171;'; }
+    else    { btn.innerHTML=`${ic('heart',14)} Save`;btn.style.cssText+=';background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.1);color:rgba(255,255,255,.65);'; }
+  }
+  toast(was?'Removed from saved':'Match saved!', was?'#6b7280':'#f87171');
+}
+
+function shareMatch(id) {
+  const m=matches.find(x=>x.id===id);
+  const title=`${m.homeTeam} vs ${m.awayTeam}`;
+  const text=`${title}\n${fmtL(m.date)} · ${m.time} Local\n${m.venue}, ${m.city}\n${m.league}`;
+  if(navigator.share){navigator.share({title,text}).catch(()=>{});return;}
+  if(navigator.clipboard){navigator.clipboard.writeText(text).then(()=>toast('Copied to clipboard!','#059669'));}
+  else{const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);toast('Copied!','#059669');}
+}
+
+/* ── Init ───────────────────────────────────────────── */
+renderFilters();
+renderGrid();
+</script>
+</body>
+</html>
